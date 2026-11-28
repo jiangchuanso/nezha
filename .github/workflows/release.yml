@@ -226,8 +226,21 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ github.token }}
 
+      - name: Check Aliyun registry credentials
+        id: ali-creds
+        env:
+          ALI_USER: ${{ secrets.ALI_USER }}
+          ALI_PAT: ${{ secrets.ALI_PAT }}
+        run: |
+          if [ -n "$ALI_USER" ] && [ -n "$ALI_PAT" ]; then
+            echo "has-ali=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-ali=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ALI_USER/ALI_PAT not set; skipping Aliyun login and image push (GHCR only)"
+          fi
+
       - name: Log in to the AliyunCS
-        if: contains(github.ref, 'refs/tags/')
+        if: contains(github.ref, 'refs/tags/') && steps.ali-creds.outputs.has-ali == 'true'
         uses: docker/login-action@v4
         with:
           registry: registry.cn-shanghai.aliyuncs.com
@@ -249,6 +262,16 @@ jobs:
           fi
           echo "GHCR_IMAGE_NAME=$GHCR_IMAGE_NAME" >> $GITHUB_OUTPUT
           echo "ALI_IMAGE_NAME=$ALI_IMAGE_NAME" >> $GITHUB_OUTPUT
+          {
+            echo 'TAGS<<EOF'
+            echo "$GHCR_IMAGE_NAME:latest"
+            echo "$GHCR_IMAGE_NAME:${{ steps.extract_branch.outputs.tag }}"
+            if [ "${{ steps.ali-creds.outputs.has-ali }}" = "true" ]; then
+              echo "$ALI_IMAGE_NAME:latest"
+              echo "$ALI_IMAGE_NAME:${{ steps.extract_branch.outputs.tag }}"
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
         id: image-name
 
       - name: Build dasbboard image And Push with tag
@@ -264,11 +287,7 @@ jobs:
           provenance: false
           sbom: false
           push: true
-          tags: |
-            ${{ steps.image-name.outputs.GHCR_IMAGE_NAME }}:latest
-            ${{ steps.image-name.outputs.GHCR_IMAGE_NAME }}:${{ steps.extract_branch.outputs.tag }}
-            ${{ steps.image-name.outputs.ALI_IMAGE_NAME }}:latest
-            ${{ steps.image-name.outputs.ALI_IMAGE_NAME }}:${{ steps.extract_branch.outputs.tag }}
+          tags: ${{ steps.image-name.outputs.TAGS }}
 
       - name: Build dasbboard image And Push snapshot
         if: contains(github.ref, 'refs/tags/') == false
