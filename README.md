@@ -28,6 +28,22 @@
 - [English](https://nezhahq.github.io/en_US/index.html)
 - [中文文档](https://nezhahq.github.io/index.html)
 
+### SMTP Email Notifications / SMTP 邮件通知
+
+在「通知」里新增通知方式时，把 URL 填成 `smtp://` 或 `smtps://` 即可发邮件，无需另建 Webhook 转发：
+
+```
+smtp://mail.example.com:25/?from=nezha@example.com&to=ops@example.com
+smtp://user:password@mail.example.com:587/?from=nezha@example.com&to=ops@example.com&tls=starttls
+smtps://user:password@mail.example.com:465/?from=nezha@example.com&to=ops@example.com&subject=Nezha
+```
+
+- `to` / `cc` / `bcc` 可用逗号分隔或重复写多个查询参数；`from` 缺省时使用发信用户名（如果它是邮箱地址）。
+- `tls=none|starttls`：明文或 STARTTLS；`smtps://` 为隐式 TLS。
+- `auth=none|plain|login`：缺省 `plain`；有用户名时才认证。明文连接带密码需显式加 `insecure=1`。
+- 勾选「验证 TLS 证书」会校验证书；内网自签证书可不勾。明文连接带密码需加 `insecure=1`。
+- 请求体即邮件正文，支持 `#NEZHA#`、`#SERVER.NAME#` 等原有占位符；`subject=` 也支持占位符（URL 编码后填写）。
+
 ## Contributing
 
 ### Translation

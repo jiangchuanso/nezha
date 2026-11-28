@@ -163,9 +163,13 @@ func (ns *NotificationServerBundle) Send(message string) error {
 }
 
 // SendContext is Send with a context that aborts the delivery, including a
-// request that is already waiting for the webhook, as soon as it is canceled.
+// request that is already waiting for the webhook or SMTP server, as soon as
+// it is canceled.
 func (ns *NotificationServerBundle) SendContext(ctx context.Context, message string) error {
 	n := ns.Notification
+	if isSMTPNotificationURL(n.URL) {
+		return ns.sendSMTP(ctx, message)
+	}
 	verifyTLS := n.VerifyTLS != nil && *n.VerifyTLS
 
 	reqBody, err := ns.reqBody(message)
