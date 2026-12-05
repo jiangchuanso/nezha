@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/nezhahq/nezha/model"
 	"github.com/nezhahq/nezha/pkg/tsdb"
 )
@@ -42,7 +44,7 @@ func InitTSDB() error {
 	if !config.Enabled() {
 		log.Println("NEZHA>> TSDB is disabled (tsdb.data_path not configured)")
 		if DB != nil {
-			return DB.AutoMigrate(model.ServiceHistory{})
+			return migrateServiceHistory()
 		}
 		return nil
 	}
@@ -53,7 +55,7 @@ func InitTSDB() error {
 		if errors.Is(err, tsdb.ErrDiskFull) {
 			log.Printf("NEZHA>> Warning: TSDB is unavailable because its disk is full; dashboard and alerts will continue without TSDB writes: %v", err)
 			if DB != nil {
-				if migrateErr := DB.AutoMigrate(model.ServiceHistory{}); migrateErr != nil {
+				if migrateErr := migrateServiceHistory(); migrateErr != nil {
 					log.Printf("NEZHA>> Warning: failed to prepare SQLite service history fallback: %v", migrateErr)
 				}
 			}
@@ -73,6 +75,25 @@ func InitTSDB() error {
 	}
 
 	return nil
+}
+
+// migrateServiceHistory prepares the SQLite service history table used when
+// TSDB is off. It drops the four-column index of earlier releases before
+// AutoMigrate builds the (service_id, created_at) and (server_id, created_at)
+// indexes, so the new indexes can reuse the freed pages instead of growing
+// the file. Both steps run in one transaction: if building an index fails
+// (the TSDB disk-full fallback starts anyway), the old index is kept and the
+// time range queries keep an index to search.
+func migrateServiceHistory() error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		m := tx.Migrator()
+		if m.HasTable(&model.ServiceHistory{}) && m.HasIndex(&model.ServiceHistory{}, model.LegacyServiceHistoryCompositeIndex) {
+			if err := m.DropIndex(&model.ServiceHistory{}, model.LegacyServiceHistoryCompositeIndex); err != nil {
+				return err
+			}
+		}
+		return tx.AutoMigrate(model.ServiceHistory{})
+	})
 }
 
 func TSDBEnabled() bool {
