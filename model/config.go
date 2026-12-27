@@ -95,6 +95,10 @@ type Config struct {
 
 	AvgPingCount int `koanf:"avg_ping_count" json:"avg_ping_count,omitempty"`
 
+	// AgentUpdateRepositories lists additional GitHub owner/repo pairs allowed
+	// for dashboard delivery. Only the official sources are enabled by default.
+	AgentUpdateRepositories []string `koanf:"agent_update_repositories" json:"agent_update_repositories,omitempty"`
+
 	NATMemberDomains []string `koanf:"nat_member_domains" json:"nat_member_domains,omitempty"`
 
 	Debug          bool   `koanf:"debug" json:"debug,omitempty"`           // debug模式开关
@@ -360,6 +364,14 @@ func (c *Config) SaveAutoHistoryRetentionDays(days int) error {
 // Save 保存配置文件
 func (c *Config) Save() error {
 	return c.save()
+}
+
+// PlainIPInNotification reads the IP visibility setting under the same lock
+// as a dashboard settings update.
+func (c *Config) PlainIPInNotification() bool {
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	return c.EnablePlainIPInNotification
 }
 
 // WithWriteLock runs mutate while holding the config write lock, for a

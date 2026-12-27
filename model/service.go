@@ -38,6 +38,10 @@ const (
 	TaskTypeFsWrite
 	TaskTypeFsDelete
 	TaskTypeFsTransfer
+	// TaskTypeUpgradeFromDashboard: the agent installs a release archive that
+	// the dashboard streams to it, see AgentUpdateTask. Agents that predate the
+	// type ignore it without replying.
+	TaskTypeUpgradeFromDashboard
 )
 
 // IsServiceMonitorType reports whether t is a passive service probe. Service
@@ -358,8 +362,7 @@ func (m *Service) CronSpec() string {
 const MaxServiceDuration uint64 = 30 * 24 * 60 * 60
 
 // ValidateServiceLatency rejects thresholds that cannot be rendered as JSON.
-// With the go_json build tag a request number beyond the float32 range binds
-// as an infinity, which would poison the service list for every viewer.
+// Older go_json decoders converted out-of-range numbers to infinity.
 func ValidateServiceLatency(minLatency, maxLatency float32) error {
 	for _, latency := range [...]float32{minLatency, maxLatency} {
 		if math.IsNaN(float64(latency)) || math.IsInf(float64(latency), 0) {

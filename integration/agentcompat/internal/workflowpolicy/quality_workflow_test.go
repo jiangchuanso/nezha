@@ -70,7 +70,7 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	gosecStep := linuxJob.stepNamed(t, "Run Gosec Security Scanner")
 	require.Equal(t, "auto", gosecStep.Env.GoToolchain)
 	require.Equal(t, strings.Join([]string{
-		"go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0",
+		"go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0",
 		"gosec --exclude=G104,G115,G117,G203,G402,G703,G704 ./...",
 	}, "\n"), strings.TrimSpace(gosecStep.Run))
 
@@ -144,6 +144,7 @@ type qualityEnv struct {
 type qualityWith struct {
 	PersistCredentials *bool  `yaml:"persist-credentials"`
 	GoVersion          string `yaml:"go-version"`
+	GoVersionFile      string `yaml:"go-version-file"`
 	Cache              *bool  `yaml:"cache"`
 	Repository         string `yaml:"repository"`
 	Ref                string `yaml:"ref"`
@@ -170,7 +171,8 @@ func requireCheckoutAndSetupGo(t *testing.T, steps []qualityStep) {
 	require.False(t, *checkout.With.PersistCredentials)
 	setupGo := steps[1]
 	requirePinnedActionRepository(t, setupGo.Uses, "actions/setup-go")
-	require.Equal(t, "^1.26.6", setupGo.With.GoVersion)
+	require.Empty(t, setupGo.With.GoVersion)
+	require.Equal(t, "go.mod", setupGo.With.GoVersionFile)
 	require.NotNil(t, setupGo.With.Cache)
 	require.False(t, *setupGo.With.Cache)
 }

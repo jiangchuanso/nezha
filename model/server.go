@@ -18,6 +18,7 @@ import (
 
 var runtimeHolderInitMu sync.Mutex
 var nextServerReportSequence atomic.Uint64
+var nextDDNSRevision atomic.Uint64
 
 // nextServerSnapshotRevision orders the persisted runtime snapshots of
 // servers (see ServerSnapshot). It is seeded from the stored snapshots on
@@ -53,6 +54,7 @@ type Server struct {
 	DDNSProfilesRaw        string `gorm:"default:'[]';column:ddns_profiles_raw" json:"-"`
 	OverrideDDNSDomainsRaw string `gorm:"default:'{}';column:override_ddns_domains_raw" json:"-"`
 
+	ddnsRevision        atomic.Uint64
 	DDNSProfiles        []uint64            `gorm:"-" json:"ddns_profiles,omitempty" validate:"optional"` // DDNS配置
 	OverrideDDNSDomains map[uint64][]string `gorm:"-" json:"override_ddns_domains,omitempty" validate:"optional"`
 
@@ -461,6 +463,7 @@ func (s *Server) ClearStateStreamIfCurrent(lease StateStreamLease) bool {
 type RuntimeSnapshot struct {
 	State *HostState
 	Host  *Host
+	GeoIP *GeoIP `json:"-"` // In memory only; never persist an Agent address.
 	// LastActive is the time of the last accepted report. It is kept after the
 	// state stream ends so offline servers can still show when they last
 	// reported; use Reporting to tell whether that time is from a live stream.
@@ -502,7 +505,12 @@ func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
 			holder.host = cloneHost(s.Host)
 		}
 	}
-	return RuntimeSnapshot{State: cloneHostState(holder.state), Host: cloneHost(holder.host), LastActive: holder.lastActive, Reporting: holder.reporting, ReportSequence: holder.reportSequence, PrevTransferInSnapshot: holder.prevIn, PrevTransferOutSnapshot: holder.prevOut, CountryCode: holder.countryCode, Revision: holder.revision}
+	var geo *GeoIP
+	if s.GeoIP != nil {
+		value := *s.GeoIP
+		geo = &value
+	}
+	return RuntimeSnapshot{State: cloneHostState(holder.state), Host: cloneHost(holder.host), GeoIP: geo, LastActive: holder.lastActive, Reporting: holder.reporting, ReportSequence: holder.reportSequence, PrevTransferInSnapshot: holder.prevIn, PrevTransferOutSnapshot: holder.prevOut, CountryCode: holder.countryCode, Revision: holder.revision}
 }
 
 func (s *Server) SetTransferSnapshots(inbound, outbound uint64) bool {
@@ -648,18 +656,19 @@ func (s *Server) TouchSnapshot() {
 	holder.mu.Unlock()
 }
 
-// SetCountryCode records the country of the Agent's address for snapshots and
-// reports whether it changed.
-func (s *Server) SetCountryCode(countryCode string) bool {
+// SwapGeoIP publishes a whole address report under the same lock used by
+// RuntimeSnapshot. Only a change of country affects persisted snapshots.
+func (s *Server) SwapGeoIP(geo GeoIP) (previous *GeoIP, countryChanged bool) {
 	holder := s.RuntimeHandle().holder
 	holder.mu.Lock()
 	defer holder.mu.Unlock()
-	if holder.countryCode == countryCode {
-		return false
+	previous, s.GeoIP = s.GeoIP, &geo
+	if holder.countryCode != geo.CountryCode {
+		holder.countryCode = geo.CountryCode
+		holder.revision = NextServerSnapshotRevision()
+		return previous, true
 	}
-	holder.countryCode = countryCode
-	holder.revision = NextServerSnapshotRevision()
-	return true
+	return previous, false
 }
 
 // ErrTaskStreamOffline is returned by SendTask when the agent has no
@@ -687,10 +696,28 @@ func InitServer(s *Server) {
 	s.runtime.Store(&serverRuntimeHolder{canonical: s, state: cloneHostState(s.State), host: cloneHost(s.Host), lastActive: s.LastActive, prevIn: s.PrevTransferInSnapshot, prevOut: s.PrevTransferOutSnapshot, countryCode: s.GeoIP.CountryCode})
 }
 
+// InheritDDNS keeps pending updates valid across metadata edits. Assign the
+// revision lazily so loaded servers and newly registered agents behave alike.
+func (s *Server) InheritDDNS(old *Server) {
+	if old.ddnsRevision.Load() == 0 {
+		old.ddnsRevision.CompareAndSwap(0, nextDDNSRevision.Add(1))
+	}
+	s.ddnsRevision.Store(old.ddnsRevision.Load())
+	s.EnableDDNS = old.EnableDDNS
+	s.DDNSProfiles, s.DDNSProfilesRaw = old.DDNSProfiles, old.DDNSProfilesRaw
+	s.OverrideDDNSDomains, s.OverrideDDNSDomainsRaw = old.OverrideDDNSDomains, old.OverrideDDNSDomainsRaw
+}
+
+// SameDDNSBinding compares revisions so removing and restoring a binding
+// cannot restart an old worker.
+func (s *Server) SameDDNSBinding(old *Server) bool {
+	revision := s.ddnsRevision.Load()
+	return s == old || (revision != 0 && revision == old.ddnsRevision.Load())
+}
+
 func (s *Server) CopyFromRunningServer(old *Server) {
 	runtimeHolderInitMu.Lock()
 	defer runtimeHolderInitMu.Unlock()
-	s.GeoIP = old.GeoIP
 	// Adopt the holder pointer verbatim so the new *Server shares the send
 	// mutex AND the stream identity with the old *Server; constructing a fresh
 	// holder via SetTaskStream(GetTaskStream()) would give the new object its
@@ -706,6 +733,7 @@ func (s *Server) CopyFromRunningServer(old *Server) {
 		holder = old.runtime.Load()
 	}
 	holder.mu.Lock()
+	s.GeoIP = old.GeoIP
 	holder.canonical = s
 	s.runtime.Store(holder)
 	s.State = cloneHostState(holder.state)
@@ -837,7 +865,7 @@ func (s *Server) RuntimeCopy(runtime RuntimeSnapshot) *Server {
 		OverrideDDNSDomains:     s.OverrideDDNSDomains,
 		Host:                    runtime.Host,
 		State:                   runtime.State,
-		GeoIP:                   s.GeoIP,
+		GeoIP:                   runtime.GeoIP,
 		LastActive:              runtime.LastActive,
 		ConfigCache:             s.ConfigCache,
 		PrevTransferInSnapshot:  runtime.PrevTransferInSnapshot,
