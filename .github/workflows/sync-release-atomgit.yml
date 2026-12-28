@@ -17,8 +17,20 @@ jobs:
     env:
       ATOMGIT_PAT: ${{ secrets.ATOMGIT_PAT }}
     steps:
+      - name: Check AtomGit PAT
+        id: creds
+        run: |
+          if [ -n "$ATOMGIT_PAT" ]; then
+            echo "has-pat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-pat=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ATOMGIT_PAT is not set; skipping AtomGit release sync"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.creds.outputs.has-pat == 'true'
       - name: Sync to AtomGit
+        if: steps.creds.outputs.has-pat == 'true'
         run: |
           pip3 install PyGitHub
           python3 .github/sync_atomgit.py

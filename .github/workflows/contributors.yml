@@ -32,12 +32,26 @@ jobs:
     # 有写权限的协作者推其他分支、改工作流也读不到这些凭据。
     environment: release
     steps:
+      - name: Check NAIBA_PAT
+        id: creds
+        env:
+          NAIBA_PAT: ${{ secrets.NAIBA_PAT }}
+        run: |
+          if [ -n "$NAIBA_PAT" ]; then
+            echo "has-pat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-pat=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::NAIBA_PAT is not set; skipping contributors README update"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.creds.outputs.has-pat == 'true'
         with:
           ref: ${{ github.ref_name }}
           persist-credentials: false
 
       - name: Modify htmlTable README.md
+        if: steps.creds.outputs.has-pat == 'true'
         env:
           HTML_LIST: ${{ needs.contributors.outputs.htmlList }}
           NAIBA_PAT: ${{ secrets.NAIBA_PAT }}

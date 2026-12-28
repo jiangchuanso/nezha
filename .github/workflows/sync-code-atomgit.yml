@@ -15,10 +15,24 @@ jobs:
     # 有写权限的协作者推其他分支、改工作流也读不到这些凭据。
     environment: release
     steps:
+      - name: Check AtomGit SSH key
+        id: creds
+        env:
+          ATOMGIT_SSH_KEY: ${{ secrets.ATOMGIT_SSH_KEY }}
+        run: |
+          if [ -n "$ATOMGIT_SSH_KEY" ]; then
+            echo "has-key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ATOMGIT_SSH_KEY is not set; skipping AtomGit code sync"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.creds.outputs.has-key == 'true'
       # 这个第三方 action 会拿到镜像仓库的 SSH 私钥，固定到提交 SHA，
       # tag 被改写时不会跟着执行新代码。
       - uses: adambirds/sync-github-to-gitlab-action@654ee4b668b2746fe8367c7c3c254b6575ee1bab # v1.1.0
+        if: steps.creds.outputs.has-key == 'true'
         with:
           destination_repository: git@atomgit.com:naiba/nezha-dashboard.git
           destination_branch_name: master
