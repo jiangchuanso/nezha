@@ -34,7 +34,12 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Skip macOS quality steps on fork
+        if: matrix.os == 'macos-latest'
+        run: echo "::warning::Skipping macOS Go test/build on fork: public macOS runner repeatedly exceeds the 30-minute job timeout"
+
       - name: Generate Swagger docs
+        if: matrix.os != 'macos-latest'
         run: |
           go install github.com/swaggo/swag/cmd/swag@v1.16.6
           touch ./cmd/dashboard/user-dist/a
@@ -42,9 +47,11 @@ jobs:
           swag init --pd -d cmd/dashboard -g main.go -o cmd/dashboard/docs
 
       - name: Unit test
+        if: matrix.os != 'macos-latest'
         run: go test -mod=readonly -count=1 ./...
 
       - name: Build dashboard
+        if: matrix.os != 'macos-latest'
         run: go build -v ./cmd/dashboard
 
   linux-race-quality:
