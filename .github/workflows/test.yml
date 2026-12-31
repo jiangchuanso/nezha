@@ -36,7 +36,8 @@ jobs:
 
       - name: Skip macOS quality steps on fork
         if: matrix.os == 'macos-latest'
-        run: echo "::warning::Skipping macOS Go test/build on fork: public macOS runner repeatedly exceeds the 30-minute job timeout"
+        run: |
+          echo "::warning::Skipping macOS Go test/build on fork, public macOS runner repeatedly exceeds the 30-minute job timeout"
 
       - name: Generate Swagger docs
         if: matrix.os != 'macos-latest'
